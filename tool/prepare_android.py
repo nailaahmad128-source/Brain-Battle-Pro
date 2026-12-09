@@ -75,7 +75,33 @@ android {''', 1)
     buildTypes {''', 1)
         t = t.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("release")')
     else:
-        t = 'def keystoreProperties = new Properties()\ndef keystorePropertiesFile = rootProject.file("key.properties")\nif (keystorePropertiesFile.exists()) { keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }\n' + t
+        # In Groovy Gradle scripts, the plugins {} block must remain first.
+        # Insert keystore setup immediately after that block, not before it.
+        gradle_lines_for_plugins = t.splitlines()
+        plugins_start = next(
+            (i for i, line in enumerate(gradle_lines_for_plugins)
+             if re.match(r'^\s*plugins\s*\{', line)),
+            None,
+        )
+        if plugins_start is None:
+            die(f'{g} has no plugins {{ }} block; cannot safely configure signing.')
+        depth = 0
+        plugins_end = None
+        for i in range(plugins_start, len(gradle_lines_for_plugins)):
+            depth += gradle_lines_for_plugins[i].count('{') - gradle_lines_for_plugins[i].count('}')
+            if depth == 0:
+                plugins_end = i
+                break
+        if plugins_end is None:
+            die(f'{g} plugins block is not closed; cannot safely configure signing.')
+        keystore_setup = [
+            '',
+            'def keystoreProperties = new Properties()',
+            'def keystorePropertiesFile = rootProject.file("key.properties")',
+            'if (keystorePropertiesFile.exists()) { keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }',
+        ]
+        gradle_lines_for_plugins[plugins_end + 1:plugins_end + 1] = keystore_setup
+        t = '\n'.join(gradle_lines_for_plugins) + '\n'
         t = t.replace('buildTypes {', '''signingConfigs {
         release {
             keyAlias keystoreProperties['keyAlias']
@@ -91,25 +117,42 @@ android {''', 1)
 # production build is available. This mirrors the known-safe Bellora release
 # configuration and avoids R8/resource-shrinker regressions being introduced
 # by a fresh Flutter scaffold on every CI run. Dart obfuscation remains separate.
+def find_block(lines, start_index, header_pattern):
+    """Return (opening_line, closing_line) for a brace-delimited Gradle block."""
+    opening = next(
+        (i for i in range(start_index, len(lines))
+         if re.match(header_pattern, lines[i])),
+        None,
+    )
+    if opening is None:
+        return None
+    depth = 0
+    for i in range(opening, len(lines)):
+        # Flutter-generated Gradle scaffolds use simple block headers and do not
+        # put braces in string literals on these structural lines.
+        depth += lines[i].count('{') - lines[i].count('}')
+        if depth == 0:
+            return opening, i
+    return None
+
 gradle_lines = t.splitlines()
-release_start = next(
-    (i for i, line in enumerate(gradle_lines)
-     if re.match(r'^\s*release\s*\{\s*$', line)),
-    None,
-)
-if release_start is None:
-    die(f'{g} has no release {{ }} block; cannot safely configure release shrinking.')
+build_types = find_block(gradle_lines, 0, r'^\s*buildTypes\s*\{\s*$')
+if build_types is None:
+    die(f'{g} has no buildTypes {{ }} block; cannot safely configure release shrinking.')
 
+release_block = find_block(
+    gradle_lines,
+    build_types[0] + 1,
+    r'^\s*release\s*\{\s*$',
+)
+if release_block is None or release_block[1] > build_types[1]:
+    die(f'{g} has no release {{ }} block inside buildTypes; cannot safely configure release shrinking.')
+
+release_start, release_end = release_block
 release_indent = re.match(r'^(\s*)', gradle_lines[release_start]).group(1)
-release_end = next(
-    (i for i in range(release_start + 1, len(gradle_lines))
-     if gradle_lines[i] == release_indent + '}'),
-    None,
-)
-if release_end is None:
-    die(f'{g} release block has no matching closing brace.')
 
-# Remove any previous values inside the release block, then set explicit safe values.
+# Remove previous shrinking flags only from buildTypes.release, never from
+# signingConfigs.release (Groovy has a separate block with the same name).
 shrinking_re = re.compile(
     r'^\s*(?:isMinifyEnabled|minifyEnabled|isShrinkResources|shrinkResources)\s*(?:=)?\s*(?:true|false)\s*$'
 )
@@ -130,13 +173,17 @@ else:
 gradle_lines[release_start + 1:release_end] = safe_flags + body
 t = '\n'.join(gradle_lines) + '\n'
 
-# ---- verify the release safety flags are present exactly once ----
+# ---- verify the release safety flags are present exactly once in buildTypes.release ----
+gradle_lines = t.splitlines()
+build_types = find_block(gradle_lines, 0, r'^\s*buildTypes\s*\{\s*$')
+release_block = find_block(gradle_lines, build_types[0] + 1, r'^\s*release\s*\{\s*$')
+release_body = '\n'.join(gradle_lines[release_block[0] + 1:release_block[1]])
 if g.suffix == '.kts':
-    if t.count('isMinifyEnabled = false') != 1 or t.count('isShrinkResources = false') != 1:
-        die(f'{g} does not have exactly one safe Kotlin release shrinking configuration.')
+    if release_body.count('isMinifyEnabled = false') != 1 or release_body.count('isShrinkResources = false') != 1:
+        die(f'{g} does not have exactly one safe Kotlin buildTypes.release shrinking configuration.')
 else:
-    if t.count('minifyEnabled false') != 1 or t.count('shrinkResources false') != 1:
-        die(f'{g} does not have exactly one safe Groovy release shrinking configuration.')
+    if release_body.count('minifyEnabled false') != 1 or release_body.count('shrinkResources false') != 1:
+        die(f'{g} does not have exactly one safe Groovy buildTypes.release shrinking configuration.')
 
 g.write_text(t)
 

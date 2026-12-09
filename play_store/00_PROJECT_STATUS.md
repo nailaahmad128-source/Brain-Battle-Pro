@@ -4,14 +4,16 @@
 All features in README, release/CI tooling, privacy page, Play documents.
 
 ## Actually tested so far
-- ✔ `tool/prepare_android.py` run against mock Flutter kts/manifest: CI mode, release-without-secrets (correctly fails), release-with-secrets (SDK 36 / minSdk 24 / signing / AdMob id / backup off applied; idempotent).
-- ✔ Corrected the `VERSION_CODE` indentation in `.github/workflows/android.yml`; Ruby/Psych YAML parser passes on both Android and formatting workflows.
-- ✔ Python syntax check passes for `tool/prepare_android.py` and `tool/make_assets.py`.
-- ✔ `tool/prepare_android.py` mock-tested in CI and signed-release modes against Kotlin DSL and Groovy Gradle scaffolds; SDK, package, manifest, release signing, and explicit no-R8/no-resource-shrinking settings are applied. Re-running the patcher is idempotent.
-- ✔ Asset generator source and ZIP structure inspected (asset generation itself not re-run here).
-- ✘ **Not compiled, not analyzed, not run**: no Flutter/Dart SDK exists in this environment. `flutter analyze`, `dart format`, `flutter test`, the APK and the AAB have NOT been run.
-- ✘ **No release AAB has been built.** It needs your secrets and a CI run.
-- ✘ Never run on a device: game feel, ad loading, consent form, share sheet, audio latency are unverified.
+
+- ✔ Reviewed the failed GitHub Actions run supplied by the developer. The workflow parsed and started successfully; the first reported failure was the strict Dart formatting gate, which found 22 Dart files needing formatting. Static analysis, widget tests, APK build and emulator smoke tests did not run in that attempt.
+- ✔ Updated `.github/workflows/android.yml` to run `dart format lib test` before analysis and tests, so formatting is applied in the CI workspace rather than stopping the build.
+- ✔ Python patcher syntax checked.
+- ✔ `tool/prepare_android.py` mock-tested against representative Kotlin DSL and Groovy Gradle scaffolds in both CI and signed-release modes. Exact package id, SDK 36 / minSdk 24, manifest AdMob metadata, signing configuration, and explicit no-R8/no-resource-shrinking flags were checked. Re-running the patcher is idempotent. The Groovy test also verifies that shrinking flags are inside `buildTypes.release`, not `signingConfigs.release`, and that the Gradle `plugins {}` block remains first.
+- ✔ Workflow YAML structure checked after replacing GitHub expression tokens with neutral scalar values for the local Ruby parser. GitHub itself already accepted and ran the workflow in the supplied Actions run.
+- ✔ ZIP contents, launcher icon assets, sound assets, and referenced project paths inspected.
+- ✘ **Not compiled, analyzed, or run successfully yet**: this environment has no Flutter/Dart SDK. `flutter analyze`, `flutter test`, an APK/AAB build, and emulator smoke tests still need to pass in GitHub Actions.
+- ✘ **No signed release AAB has been built.** It requires the user's upload keystore and real AdMob secrets/variables.
+- ✘ Never run on a physical device: game feel, ad loading, consent form, share sheet, audio latency, and the reported release crash are unverified.
 
 ## Localization (added)
 9 languages incl. Urdu/Arabic RTL. Translations were written by the AI, not by native speakers or professional translators: proofread before release. Not run on a device: RTL layout, Arabic/Urdu font fallback on real phones (Urdu uses the system Arabic-script font, not necessarily Nastaliq), text overflow in long languages. The l10n unit test checks key/placeholder completeness only (not run yet).

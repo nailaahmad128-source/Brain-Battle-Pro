@@ -10,3 +10,6 @@ android/app/*.jks
 android/app/*.keystore
 local.properties
 android/
+__pycache__/
+*.py[cod]
+.DS_Store

@@ -16,8 +16,8 @@ git remote add origin https://github.com/<you>/<repo>.git && git push -u origin 
 `android/` is generated fresh by the workflow on every run (it is git-ignored; if you committed one earlier: `git rm -r --cached android`) (and patched: targetSdk/compileSdk 36, minSdk 24, AdMob app id, signing, no backup, no cleartext).
 
 ## 2. First run
-Actions → **Android CI & Release** runs: format check → analyze → tests → **test APK** (debug-signed, Google *test* ads) uploaded as `brain-battle-pro-TEST-apk`.
-If "Check formatting" fails, run the **Format code** workflow once (it commits `dart format`), then re-run. This project was written without a Flutter SDK available, so expect to iterate on the first CI run: send the log and fix.
+Actions → **Android CI & Release** runs: auto-format → analyze → tests → **test APK** (debug-signed, Google *test* ads) uploaded as `brain-battle-pro-TEST-apk`.
+The Android workflow formats Dart sources automatically before analysis and tests. This project was written without a Flutter SDK available, so expect to iterate on the first CI run: send the log and fix.
 
 ## 3. Secrets & variables (Settings → Secrets and variables → Actions)
 | Name | Type | Purpose |
@@ -27,14 +27,13 @@ If "Check formatting" fails, run the **Format code** workflow once (it commits `
 | `ADMOB_APP_ID` | secret | `ca-app-pub-…~…` (goes into AndroidManifest) |
 | `ADMOB_BANNER_ID`, `ADMOB_INTERSTITIAL_ID`, `ADMOB_REWARDED_ID` | secret | ad unit ids `ca-app-pub-…/…` |
 | `PRIVACY_EMAIL` | variable | contact shown in the in-app policy |
-| `VERSION_CODE_OFFSET` | variable (optional) | added to the run number to form `versionCode` |
 
 Create the upload key (any machine with Java): `keytool -genkeypair -v -keystore upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`. **Never commit it; back it up offline.** Play App Signing keeps the real app-signing key with Google, so a lost upload key can be reset via Play support.
 
 Ad id rules: debug builds and the CI test APK use Google test ids. A release build uses **only** your secrets; if one is missing the release job refuses to run. Test ids are never used in a production AAB.
 
 ## 4. Build the signed AAB
-Actions → Android CI & Release → **Run workflow** → tick *release* (or push a tag like `v1.0.0`). The job verifies all secrets, builds an obfuscated AAB, verifies it is **not** debug-signed, audits the merged permissions, and uploads `brain-battle-pro-release-aab` (AAB + R8 `mapping.txt` + Dart `symbols`). `versionName` comes from `pubspec.yaml`; `versionCode` = run number (+offset), so it always increases.
+Actions → Android CI & Release → **Run workflow** → tick *release* (or push a tag like `v1.0.0`). The job verifies all secrets, builds an obfuscated AAB, verifies it is **not** debug-signed, audits the merged permissions, and uploads `brain-battle-pro-release-aab` (AAB + Dart obfuscation `symbols`). `versionName` comes from `pubspec.yaml`; `versionCode` = the GitHub Actions run number, so it increases with each workflow run.
 
 ## 5. Upload to Google Play
 Play Console → app → Testing → Closed testing → Create release → upload the `.aab` → accept Play App Signing → add release notes → roll out. Complete the forms listed in `play_store/04_prelaunch_checklist.md`. Documents: `play_store/` (listing, ads/content rating/app access, Data Safety, checklist, graphics) and `website/privacy.html` (host publicly; replace `CONTACT_EMAIL_HERE`).

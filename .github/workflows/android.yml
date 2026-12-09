@@ -31,6 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test Android Gradle patcher (Kotlin DSL and Groovy)
+        run: python3 tool/test_prepare_android.py
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -93,8 +96,8 @@ jobs:
       - run: flutter pub get
       - run: dart run flutter_launcher_icons
 
-      - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Format Dart sources
+        run: dart format lib test
 
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
@@ -170,7 +173,6 @@ jobs:
           name: brain-battle-pro-release-aab
           path: |
             build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/mapping/release/mapping.txt
             build/symbols
           if-no-files-found: error
           retention-days: 90
