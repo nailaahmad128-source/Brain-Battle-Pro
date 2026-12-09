@@ -87,6 +87,57 @@ android {''', 1)
 
     buildTypes {''', 1)
         t = t.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release')
+# ---- keep Android resource/code shrinking disabled until a device-verified
+# production build is available. This mirrors the known-safe Bellora release
+# configuration and avoids R8/resource-shrinker regressions being introduced
+# by a fresh Flutter scaffold on every CI run. Dart obfuscation remains separate.
+gradle_lines = t.splitlines()
+release_start = next(
+    (i for i, line in enumerate(gradle_lines)
+     if re.match(r'^\s*release\s*\{\s*$', line)),
+    None,
+)
+if release_start is None:
+    die(f'{g} has no release {{ }} block; cannot safely configure release shrinking.')
+
+release_indent = re.match(r'^(\s*)', gradle_lines[release_start]).group(1)
+release_end = next(
+    (i for i in range(release_start + 1, len(gradle_lines))
+     if gradle_lines[i] == release_indent + '}'),
+    None,
+)
+if release_end is None:
+    die(f'{g} release block has no matching closing brace.')
+
+# Remove any previous values inside the release block, then set explicit safe values.
+shrinking_re = re.compile(
+    r'^\s*(?:isMinifyEnabled|minifyEnabled|isShrinkResources|shrinkResources)\s*(?:=)?\s*(?:true|false)\s*$'
+)
+body = [
+    line for line in gradle_lines[release_start + 1:release_end]
+    if not shrinking_re.match(line)
+]
+if g.suffix == '.kts':
+    safe_flags = [
+        release_indent + '    isMinifyEnabled = false',
+        release_indent + '    isShrinkResources = false',
+    ]
+else:
+    safe_flags = [
+        release_indent + '    minifyEnabled false',
+        release_indent + '    shrinkResources false',
+    ]
+gradle_lines[release_start + 1:release_end] = safe_flags + body
+t = '\n'.join(gradle_lines) + '\n'
+
+# ---- verify the release safety flags are present exactly once ----
+if g.suffix == '.kts':
+    if t.count('isMinifyEnabled = false') != 1 or t.count('isShrinkResources = false') != 1:
+        die(f'{g} does not have exactly one safe Kotlin release shrinking configuration.')
+else:
+    if t.count('minifyEnabled false') != 1 or t.count('shrinkResources false') != 1:
+        die(f'{g} does not have exactly one safe Groovy release shrinking configuration.')
+
 g.write_text(t)
 
 # ---- verify (exact matches: a prefix match once let a wrong applicationId through) ----
