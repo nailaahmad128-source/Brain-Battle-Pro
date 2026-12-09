@@ -13,3 +13,8 @@ android/
 __pycache__/
 *.py[cod]
 .DS_Store
+
+__pycache__/
+*.py[cod]
+.dart_tool/
+build/
